@@ -80,6 +80,7 @@ h3{font-size:17px;font-weight:600;margin:24px 0 0}
 .tabs [aria-current=page]{color:var(--ink);font-weight:600;border-top-color:var(--ink)}
 #upd{position:fixed;z-index:8;inset:auto 0 calc(58px + env(safe-area-inset-bottom));background:var(--yel);color:#111;padding:4px 8px 4px 20px}#upd button{font-weight:600;text-decoration:underline}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.sc{border-bottom:1px solid var(--line);padding:16px 0}.sc img{display:block;width:100%;border:1px solid var(--line)}
 </style></head><body>
 <main>
 <nav class="row"><button class="arr" id="prev" aria-label="이전 달">‹</button><h1 id="ttl">월급 정리</h1><button class="arr" id="next" aria-label="다음 달">›</button></nav>
@@ -124,7 +125,16 @@ h3{font-size:17px;font-weight:600;margin:24px 0 0}
 <p id="aErr" class="bad" role="alert"></p>
 <div class="row" style="margin-top:18px"><button type="button" class="sec" id="aDel">삭제</button><button class="pri" style="flex:1;min-height:52px">저장</button></div>
 </form></dialog>
+<dialog id="scd" aria-labelledby="sch"><form id="scf">
+<div class="row"><h2 id="sch">스크린샷으로 입력</h2><button type="button" data-close>닫기</button></div>
+<p id="scs" class="dim" role="status"></p>
+<div id="scl"></div>
+<p id="scE" class="bad" role="alert"></p>
+<div class="sum" id="scb"><button class="pri">확인한 금액 저장</button></div>
+</form></dialog>
+<input type="file" id="scFile" accept="image/*" multiple hidden>
 <script src="store.js"></script>
+<script src="scan.js"></script>
 <script>{
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
 const num=s=>Number(String(s).replace(/\D/g,'').slice(0,11))||0,won=n=>(n<0?'-':'')+Math.abs(Math.round(n)).toLocaleString('ko-KR')+'원';
@@ -168,6 +178,7 @@ function vHome(p){
   const inc=tot(p.incomes),out=tot(p.buckets),rest=inc-out,A=accs(p),T=['f','s'];let i=0;
   return`<div style="margin-top:20px"><p>${rest<0?'월급보다 더 나가는 돈':'다 내고 남는 돈'}</p><p class="big ${rest<0?'bad':''}">${won(Math.abs(rest))}</p><p class="dim">수입 ${won(inc)}, 나갈 돈 ${won(out)}</p></div>
   <div class="fig" aria-label="계좌별 이체할 금액">${A.map(x=>{const s=tot(x.list);return s>0?`<a class="${T[i++%2]}" href="#a-${esc(x.id)}" style="flex-grow:${s}"><span>${esc(x.name)}</span><span>${won(s)}</span></a>`:''}).join('')}${rest>0?`<a class="l" style="flex-grow:${rest}"><span>남는 돈</span><span>${won(rest)}</span></a>`:''}</div>
+  <button class="sec" data-scan style="width:100%;margin-top:14px;min-height:52px">스크린샷으로 금액 입력</button><p class="dim" style="font-size:14px;margin-top:6px">네이버페이 카드 결제 화면과 카카오뱅크 월급 입금 화면을 함께 골라도 돼요.</p>
   <section><div class="row"><h2>수입</h2><button class="sec" data-inc="">수입 추가</button></div><ul>${p.incomes.map(x=>`<li class="it"><button data-inc="${esc(x.id)}"><span class="n">${esc(x.name)}</span><b>${won(x.amount)}</b></button></li>`).join('')||'<li class="empty dim">수입을 추가해 주세요.</li>'}</ul></section>
   ${A.map(x=>{const s=tot(x.list),d=tot(x.list.filter(b=>p.done?.[b.id]));return`<section id="a-${esc(x.id)}"><div class="row acc"><h2>${x.id?`<button data-acc="${esc(x.id)}" aria-label="${esc(x.name)} 계좌 수정">${esc(x.name)}</button>`:esc(x.name)}</h2><b style="font-weight:600">${won(s)}</b><button class="sec" data-cp="${s}" aria-label="${esc(x.name)} 금액 복사">복사</button></div>
   <ul>${x.list.map(b=>`<li class="it ${p.done?.[b.id]?'on':''}">${chk(p,b)}<button data-it="${esc(b.id)}"><span class="n">${esc(b.name)}${b.day||b.note?`<small>${[b.day?(b.day===31?'말일':b.day+'일'):'',esc(b.note)].filter(Boolean).join(', ')}</small>`:''}</span><b>${won(b.amount)}</b></button></li>`).join('')}</ul>
@@ -244,11 +255,34 @@ function openAc(id){ac=id;const a=months[ym]?.accounts.find(x=>x.id===id);$('ach
 $('acf').onsubmit=e=>{e.preventDefault();const name=$('aName').value.trim();if(!name){$('aErr').textContent='계좌 이름을 적어 주세요.';return}
   mod(p=>{const a=p.accounts.find(x=>x.id===ac);a?a.name=name:p.accounts.push({id:nid(),name})});$('acd').close()};
 $('aDel').onclick=()=>{const u=back(ym);mod(p=>{p.accounts=p.accounts.filter(x=>x.id!==ac);p.buckets.forEach(b=>{if(b.acc===ac)b.acc=''})});$('acd').close();toast('계좌를 지웠어요. 항목은 미지정으로 옮겼어요.',u)};
+// 스크린샷으로 금액 입력
+let scRun=0,scYm=null;
+const scUI=()=>{const n=$('scl').children.length;$('scb').hidden=!n;return n};
+$('scFile').onchange=async e=>{const F=[...e.target.files];e.target.value='';if(!F.length||!months[ym])return;
+  const run=++scRun,list=months[ym].buckets,T=list.filter(b=>b.type==='fixed');scYm=ym;$('scl').innerHTML='';$('scE').textContent='';scUI();$('scd').showModal();let bad=0;
+  for(const[i,f]of F.entries()){
+    $('scs').textContent=`${F.length}장 중 ${i+1}장째 읽는 중이에요. 처음에는 글자 인식 파일(약 6MB)을 받느라 조금 걸려요.`;
+    let R;try{R=await scan.read(f,T,months[scYm].incomes)}catch(x){if(run!==scRun)return;bad++;if(x?.message==='load'||!navigator.onLine){$('scE').textContent='글자 인식 파일을 받지 못했어요. 인터넷에 연결하고 다시 시도해 주세요.';break}continue}
+    if(run!==scRun)return;
+    for(const o of R){const k=nid(),el=document.createElement('div');el.className='sc';
+      el.innerHTML=`<img src="${o.crop}" alt="스크린샷에서 읽은 부분"><label class="fl" for="s-${k}">항목</label><select id="s-${k}"><option value="">${o.issuer&&!o.id?esc(o.issuer)+'카드: ':''}골라 주세요</option>${list.map(b=>`<option value="${esc(b.id)}">${esc(b.name)} (지금 ${won(b.amount)})</option>`).join('')}${o.issuer&&!o.id?`<option value="+${esc(o.issuer)}카드">새 항목: ${esc(o.issuer)}카드</option>`:''}<optgroup label="수입">${months[scYm].incomes.map(x=>`<option value="i:${esc(x.id)}">${esc(x.name)} (지금 ${won(x.amount)})</option>`).join('')}<option value="i:">새 수입: 월급</option></optgroup></select><label class="fl" for="m-${k}">결제 금액(원)</label><input id="m-${k}" class="amt" inputmode="numeric" autocomplete="off" placeholder="직접 입력" value="${o.amount?o.amount.toLocaleString('ko-KR'):''}"><div class="chips">${o.options.length>1?o.options.map(n=>`<button type="button" data-pick="${n}">${n.toLocaleString('ko-KR')}</button>`).join(''):''}<button type="button" data-drop>빼기</button></div>`;
+      el.querySelector('select').value=o.kind==='income'?(o.id||!months[scYm].incomes.length?'i:'+o.id:''):o.id;$('scl').append(el)}
+    scUI()}
+  $('scs').textContent=scUI()?`${+scYm.slice(5)}월 월급에 넣을 금액이에요. 사진과 맞는지 확인해 주세요.`:'';if(bad&&!$('scE').textContent)$('scE').textContent=`${bad}장은 읽지 못했어요.`;
+  scan.end().catch(()=>{})};
+$('scd').addEventListener('close',()=>{scRun++;$('scl').innerHTML='';scan.end().catch(()=>{})});
+$('scf').onsubmit=e=>{e.preventDefault();const V=[...$('scl').children].map(c=>({id:c.querySelector('select').value,n:num(c.querySelector('.amt').value),c})),er=m=>$('scE').textContent=m;
+  const no=V.find(v=>!v.id||!v.n);if(no){er('항목이나 금액이 빈 칸이 있어요. 채우거나 빼 주세요.');no.c.scrollIntoView({block:'center'});return}
+  if(new Set(V.map(v=>v.id)).size<V.length){er('같은 항목이 두 번 있어요. 하나를 바꾸거나 빼 주세요.');return}
+  const k=scYm,p=structuredClone(months[k]),u=back(k);
+  V.forEach(v=>{if(v.id==='i:')p.incomes.push({id:nid(),name:'월급',amount:v.n});else if(v.id.startsWith('i:')){const x=p.incomes.find(x=>x.id===v.id.slice(2));if(x)x.amount=v.n}else if(v.id[0]==='+')p.buckets.push({id:nid(),type:'fixed',name:v.id.slice(1),amount:v.n,acc:'',day:0,note:''});else{const b=p.buckets.find(x=>x.id===v.id);if(b)b.amount=v.n}});
+  save(k,p).then(()=>toast(`${V.length}건의 금액을 저장했어요.`,u)).catch(fail);$('scd').close()};
 async function copy(n){try{await navigator.clipboard.writeText(String(n));toast(won(n)+'을 복사했어요. 은행 앱에 붙여 넣으세요.')}catch{toast('복사하지 못했어요.')}}
 
-document.addEventListener('click',e=>{const t=e.target.closest('[data-close],[data-tab],[data-new],[data-tx],[data-go],[data-rm],[data-it],[data-inc],[data-add],[data-acc],[data-cp],[data-copy]');if(!t)return;const d=t.dataset,p=months[ym];
+document.addEventListener('click',e=>{const t=e.target.closest('[data-close],[data-tab],[data-new],[data-tx],[data-go],[data-rm],[data-it],[data-inc],[data-add],[data-acc],[data-cp],[data-copy],[data-scan],[data-pick],[data-drop]');if(!t)return;const d=t.dataset,p=months[ym];
   if('close'in d)t.closest('dialog').close();else if(d.tab)show(d.tab);else if(d.go){tab='home';go(d.go)}else if(!fresh||dead)return;
-  else if('cp'in d)copy(+d.cp);
+  else if('cp'in d)copy(+d.cp);else if('scan'in d)$('scFile').click();
+  else if('pick'in d){const c=t.closest('.sc');c.querySelector('.amt').value=(+d.pick).toLocaleString('ko-KR')}else if('drop'in d){t.closest('.sc').remove();scUI()}
   else if('copy'in d){const o=months[last()];if(o)save(ym,{...structuredClone(o),done:{}}).then(()=>toast('지난 내용을 가져왔어요. 달라진 금액만 고쳐 주세요.')).catch(fail)}
   else if('inc'in d)openIt(p?.incomes.find(x=>x.id===d.inc)||(p?{}:{name:'월급'}),true);
   else if('add'in d)openIt({acc:d.add});
