@@ -81,6 +81,7 @@ h3{font-size:17px;font-weight:600;margin:24px 0 0}
 #upd{position:fixed;z-index:8;inset:auto 0 calc(58px + env(safe-area-inset-bottom));background:var(--yel);color:#111;padding:4px 8px 4px 20px}#upd button{font-weight:600;text-decoration:underline}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .sc{border-bottom:1px solid var(--line);padding:16px 0}.sc img{display:block;width:100%;border:1px solid var(--line)}
+.bk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,150px);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.bk small{display:block;font-size:14px;color:var(--dim)}
 </style></head><body>
 <main>
 <nav class="row"><button class="arr" id="prev" aria-label="이전 달">‹</button><h1 id="ttl">월급 정리</h1><button class="arr" id="next" aria-label="다음 달">›</button></nav>
@@ -132,6 +133,12 @@ h3{font-size:17px;font-weight:600;margin:24px 0 0}
 <p id="scE" class="bad" role="alert"></p>
 <div class="sum" id="scb"><button class="pri">확인한 금액 저장</button></div>
 </form></dialog>
+<dialog id="bud" aria-labelledby="buh"><form id="buf">
+<div class="row"><h2 id="buh">카드 금액 한 번에 입력</h2><button type="button" data-close>닫기</button></div>
+<p class="dim" style="font-size:14px">바뀐 금액만 적으세요. 빈 칸은 지금 금액을 그대로 둬요. 다른 앱에 다녀와도 적던 숫자는 남아 있어요.</p>
+<div id="bul"></div><button type="button" class="lnk" id="buAll">카드 아닌 항목도 보기</button>
+<div class="sum"><div class="row"><span id="buL">합계</span><b id="buT"></b></div><p id="buE" class="bad" role="alert"></p><button class="pri">저장</button></div>
+</form></dialog>
 <input type="file" id="scFile" accept="image/*" multiple hidden>
 <script src="store.js"></script>
 <script src="scan.js"></script>
@@ -178,7 +185,7 @@ function vHome(p){
   const inc=tot(p.incomes),out=tot(p.buckets),rest=inc-out,A=accs(p),T=['f','s'];let i=0;
   return`<div style="margin-top:20px"><p>${rest<0?'월급보다 더 나가는 돈':'다 내고 남는 돈'}</p><p class="big ${rest<0?'bad':''}">${won(Math.abs(rest))}</p><p class="dim">수입 ${won(inc)}, 나갈 돈 ${won(out)}</p></div>
   <div class="fig" aria-label="계좌별 이체할 금액">${A.map(x=>{const s=tot(x.list);return s>0?`<a class="${T[i++%2]}" href="#a-${esc(x.id)}" style="flex-grow:${s}"><span>${esc(x.name)}</span><span>${won(s)}</span></a>`:''}).join('')}${rest>0?`<a class="l" style="flex-grow:${rest}"><span>남는 돈</span><span>${won(rest)}</span></a>`:''}</div>
-  <button class="sec" data-scan style="width:100%;margin-top:14px;min-height:52px">스크린샷으로 금액 입력</button><p class="dim" style="font-size:14px;margin-top:6px">네이버페이 카드 결제 화면과 카카오뱅크 월급 입금 화면을 함께 골라도 돼요.</p>
+  ${p.buckets.some(b=>b.type!=='spend')?'<button class="pri" data-bulk style="width:100%;margin-top:14px;min-height:52px">카드 금액 한 번에 입력</button>':''}<button class="sec" data-scan style="width:100%;margin-top:8px;min-height:52px">스크린샷으로 금액 입력</button><p class="dim" style="font-size:14px;margin-top:6px">카드사 앱의 결제 금액 화면이나 청구 안내 문자를 여러 장 골라도 돼요.</p>
   <section><div class="row"><h2>수입</h2><button class="sec" data-inc="">수입 추가</button></div><ul>${p.incomes.map(x=>`<li class="it"><button data-inc="${esc(x.id)}"><span class="n">${esc(x.name)}</span><b>${won(x.amount)}</b></button></li>`).join('')||'<li class="empty dim">수입을 추가해 주세요.</li>'}</ul></section>
   ${A.map(x=>{const s=tot(x.list),d=tot(x.list.filter(b=>p.done?.[b.id]));return`<section id="a-${esc(x.id)}"><div class="row acc"><h2>${x.id?`<button data-acc="${esc(x.id)}" aria-label="${esc(x.name)} 계좌 수정">${esc(x.name)}</button>`:esc(x.name)}</h2><b style="font-weight:600">${won(s)}</b><button class="sec" data-cp="${s}" aria-label="${esc(x.name)} 금액 복사">복사</button></div>
   <ul>${x.list.map(b=>`<li class="it ${p.done?.[b.id]?'on':''}">${chk(p,b)}<button data-it="${esc(b.id)}"><span class="n">${esc(b.name)}${b.day||b.note?`<small>${[b.day?(b.day===31?'말일':b.day+'일'):'',esc(b.note)].filter(Boolean).join(', ')}</small>`:''}</span><b>${won(b.amount)}</b></button></li>`).join('')}</ul>
@@ -215,7 +222,7 @@ $('prev').onclick=()=>ym&&go(shift(ym,-1));$('next').onclick=()=>ym&&go(shift(ym
 
 // 금액 입력: 쉼표를 넣고 커서 위치를 유지한다
 document.addEventListener('input',e=>{const t=e.target;if(!t.classList.contains('amt'))return;
-  const r=t.value.slice(t.selectionStart).replace(/\D/g,'').length,n=num(t.value);t.value=n?n.toLocaleString('ko-KR'):'';
+  const r=t.value.slice(t.selectionStart).replace(/\D/g,'').length,n=num(t.value);t.value=/\d/.test(t.value)?n.toLocaleString('ko-KR'):'';
   let i=t.value.length,c=0;while(i>0&&c<r)if(/\d/.test(t.value[--i]))c++;t.setSelectionRange(i,i)});
 
 // 지출 기록
@@ -255,6 +262,22 @@ function openAc(id){ac=id;const a=months[ym]?.accounts.find(x=>x.id===id);$('ach
 $('acf').onsubmit=e=>{e.preventDefault();const name=$('aName').value.trim();if(!name){$('aErr').textContent='계좌 이름을 적어 주세요.';return}
   mod(p=>{const a=p.accounts.find(x=>x.id===ac);a?a.name=name:p.accounts.push({id:nid(),name})});$('acd').close()};
 $('aDel').onclick=()=>{const u=back(ym);mod(p=>{p.accounts=p.accounts.filter(x=>x.id!==ac);p.buckets.forEach(b=>{if(b.acc===ac)b.acc=''})});$('acd').close();toast('계좌를 지웠어요. 항목은 미지정으로 옮겼어요.',u)};
+// 카드 금액 한 번에 입력. 다른 앱을 보고 오는 동안 앱이 다시 시작돼도 이어 쓰도록 적던 값을 보관한다.
+const DR='salary-bulk';let bu=null;
+const buKeep=()=>{try{bu?localStorage.setItem(DR,JSON.stringify(bu)):localStorage.removeItem(DR)}catch{}};
+const isCard=b=>/카드/.test(b.name)&&b.type!=='spend';
+function openBulk(o){const B=months[ym].buckets;bu=o||{ym,all:!B.some(isCard),v:{}};buDraw();$('buE').textContent='';$('bud').showModal();const e=[...$('bul').querySelectorAll('input')];(e.find(x=>!x.value)||e[0])?.focus()}
+const buList=()=>months[bu.ym].buckets.filter(b=>bu.all?b.type!=='spend':isCard(b));
+function buDraw(){const L=buList();$('bul').innerHTML=L.map((b,i)=>`<label class="bk" for="k-${esc(b.id)}"><span>${esc(b.name)}<small>지금 ${won(b.amount)}</small></span><input id="k-${esc(b.id)}" data-k="${esc(b.id)}" class="amt" inputmode="numeric" autocomplete="off" enterkeyhint="${i<L.length-1?'next':'done'}" placeholder="그대로" value="${b.id in bu.v?bu.v[b.id].toLocaleString('ko-KR'):''}"></label>`).join('');$('buAll').hidden=bu.all||L.length===months[bu.ym].buckets.filter(b=>b.type!=='spend').length;buSum()}
+function buSum(){$('buL').textContent=(bu.all?'합계':'카드 합계')+(Object.keys(bu.v).length?` (${Object.keys(bu.v).length}개 바꿈)`:'');$('buT').textContent=won(buList().reduce((s,b)=>s+(bu.v[b.id]??b.amount),0))}
+$('buAll').onclick=()=>{bu.all=true;buDraw();buKeep()};
+$('bul').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;/\d/.test(e.target.value)?bu.v[k]=num(e.target.value):delete bu.v[k];buSum();buKeep()});
+$('bul').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;e.preventDefault();const a=[...$('bul').querySelectorAll('input')],n=a[a.indexOf(e.target)+1];n?n.focus():e.target.blur()});
+$('bud').addEventListener('close',()=>{bu=null;buKeep()});
+$('buf').onsubmit=e=>{e.preventDefault();const k=bu.ym,v=bu.v,p=structuredClone(months[k]),u=back(k),n=Object.keys(v).length;if(!n){$('buE').textContent='바꿀 금액을 적어 주세요.';return}
+  p.buckets.forEach(b=>{if(b.id in v)b.amount=v[b.id]});save(k,p).then(()=>{$('bud').close();toast(`${n}개 금액을 저장했어요.`,u)}).catch(()=>$('buE').textContent='저장하지 못했어요. 다시 시도해 주세요.')};
+function buBack(){try{const o=JSON.parse(localStorage.getItem(DR));if(!o||!months[o.ym]||typeof o.v!=='object'||!Object.keys(o.v).length)return;ym=o.ym;tab='home';subTx();draw();openBulk(o)}catch{}}
+
 // 스크린샷으로 금액 입력
 let scRun=0,scYm=null;
 const scUI=()=>{const n=$('scl').children.length;$('scb').hidden=!n;return n};
@@ -279,9 +302,9 @@ $('scf').onsubmit=e=>{e.preventDefault();const V=[...$('scl').children].map(c=>(
   save(k,p).then(()=>toast(`${V.length}건의 금액을 저장했어요.`,u)).catch(fail);$('scd').close()};
 async function copy(n){try{await navigator.clipboard.writeText(String(n));toast(won(n)+'을 복사했어요. 은행 앱에 붙여 넣으세요.')}catch{toast('복사하지 못했어요.')}}
 
-document.addEventListener('click',e=>{const t=e.target.closest('[data-close],[data-tab],[data-new],[data-tx],[data-go],[data-rm],[data-it],[data-inc],[data-add],[data-acc],[data-cp],[data-copy],[data-scan],[data-pick],[data-drop]');if(!t)return;const d=t.dataset,p=months[ym];
+document.addEventListener('click',e=>{const t=e.target.closest('[data-close],[data-tab],[data-new],[data-tx],[data-go],[data-rm],[data-it],[data-inc],[data-add],[data-acc],[data-cp],[data-copy],[data-scan],[data-bulk],[data-pick],[data-drop]');if(!t)return;const d=t.dataset,p=months[ym];
   if('close'in d)t.closest('dialog').close();else if(d.tab)show(d.tab);else if(d.go){tab='home';go(d.go)}else if(!fresh||dead)return;
-  else if('cp'in d)copy(+d.cp);else if('scan'in d)$('scFile').click();
+  else if('cp'in d)copy(+d.cp);else if('scan'in d)$('scFile').click();else if('bulk'in d)openBulk();
   else if('pick'in d){const c=t.closest('.sc');c.querySelector('.amt').value=(+d.pick).toLocaleString('ko-KR')}else if('drop'in d){t.closest('.sc').remove();scUI()}
   else if('copy'in d){const o=months[last()];if(o)save(ym,{...structuredClone(o),done:{}}).then(()=>toast('지난 내용을 가져왔어요. 달라진 금액만 고쳐 주세요.')).catch(fail)}
   else if('inc'in d)openIt(p?.incomes.find(x=>x.id===d.inc)||(p?{}:{name:'월급'}),true);
@@ -318,6 +341,7 @@ async function start(h){
     if(!s.metadata.fromCache){fresh=true;clearTimeout(slow);if(!dead)note('')}
     if(atNow)ym=nowYm(pay);
     subTx();draw();
+    if(fresh&&!start.done){start.done=true;buBack()}
   },()=>{clearTimeout(slow);lost()});
 }
 // 새 버전이 설치되면 바로 적용할 수 있게 알려 준다
